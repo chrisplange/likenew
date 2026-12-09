@@ -1,19 +1,17 @@
 # LikeNew — offline site survey app
 
-By Lumber & Light.
-
 Drop pins on a site plan, add photos and notes at each pin, and share a PDF report. After the first install it runs with no internet at all. Surveys save on the device and, on Cloudflare hosting with sync, follow each person's sign-in.
 
 ## 1. Host it once (you, about 10 minutes)
 
-The app is a folder of static files. It needs to live at an **https://** address, because phones only allow offline mode on secure sites. There's no server code and no database. Survey data never leaves the phones.
+The app is a folder of static files. It needs to live at an **https://** address, because phones only allow offline mode on secure sites. It needs no server and no database: surveys are stored on each phone. Survey data only leaves the phone when someone shares a report or a survey file, or turns on sync (below).
 
-**Team sign-in (Cloudflare):** to host it so only Tangram staff and approved subcontractors can open it, follow `CLOUDFLARE-SETUP.md` instead of the options below.
+**Team sign-in and sync (Cloudflare):** the app can also be hosted on Cloudflare behind a team sign-in, with a sync server. That setup needs two files that aren't in this repository: the sync server (`_worker.js`) and its setup guide (`CLOUDFLARE-SETUP.md`). See **Sync and sharing** below. The options here give you the app on its own, which works fully on each device.
 
 **Option A — Netlify (easiest)**
 1. Unzip this folder.
 2. Sign up for a free account at netlify.com, then open **Add new site → Deploy manually**.
-3. Drag the unzipped `sitewalk-app` folder onto the page.
+3. Drag the unzipped folder (the one with `index.html` directly inside it) onto the page.
 4. Netlify gives you an address like `https://something.netlify.app`. You can rename the site under Site settings.
 
 **Option B — GitHub Pages**
@@ -29,31 +27,35 @@ Any web server that serves static files over HTTPS works. Copy the folder conten
 **iPhone:** Open the address in **Safari**, tap **Share**, then **Add to Home Screen**. Always open the app from that icon.
 **Android:** Open the address in **Chrome** and tap **Install app**, or use the ⋮ menu → **Add to Home screen**.
 
-Wait until the top-right label says **Ready offline**. From then on it works with no signal.
+**Which phones:** iPhones need **iOS 16.4 or later** (iPhone 8, iPhone X, iPhone SE 2nd generation and newer, once updated). Check under Settings → General → About → iOS Version. On older iOS the app still opens, but PDF plans won't load: the PDF reader (pdf.js) needs iOS 16.4. Image plans and surveys without a plan still work. On Android, keep Chrome up to date.
+
+Wait until the label at the top right says **Ready**. From then on it works with no signal.
 
 ## 3. On site
 
 1. **+ New survey** → name the site → choose **I have a plan** or **No plan**.
    - **With a plan:** **Load plan** (a PDF or an image). For a multi-page PDF, tap every sheet your walk covers, then **Add**. Then tap **+ Drop pin** (the big button at the bottom of the screen) and tap where you're standing on the plan.
    - **Several sheets:** tabs above the plan switch between sheets, and each pin goes on the sheet you're looking at. **+ Sheet** adds another sheet any time. Rename or remove sheets under Survey settings → Plan sheets. Pin numbers run continuously across all sheets, and tapping a pin in the list jumps to its sheet.
-   - **Zooming in:** pinch or use **+**. Sheets loaded from a PDF stay sharp all the way to 32×: once you zoom past the stored picture, the part of the plan on screen is redrawn from the PDF (it sharpens a moment after you pin moving). Sheets from an image, or loaded before v2.2.0, zoom to 8×. To make an older PDF sheet sharp, use **Survey settings → Replace this sheet** with the same PDF; its pins stay where they are.
+   - **Zooming in:** pinch or use **+**. Sheets loaded from a PDF stay sharp all the way to 32×: once you zoom past the stored picture, the part of the plan on screen is redrawn from the PDF (it sharpens a moment after you stop moving). Sheets from an image zoom to 8×.
    - **No plan:** there's no plan window. Tap **+ New pin** (bottom of the screen) at each spot and type the location name.
 2. **Take photo** / **Add from library**, then fill in the location and notes. Everything saves as you type. Each new pin starts with a blank location; locations you've already used appear as quick-pick buttons.
    After **Take photo**, the new photo opens with a name box under it. Type a name (or leave it blank) and tap **Close**. To name or rename a photo later, tap it and use the same box (for example "Rack front"). The name shows on the thumbnail and under the photo in the report.
    To point something out in a photo, open it and tap **↗ Arrow**, then drag from where the arrow should start to the thing it points at (or just tap for a quick arrow). **Undo arrow** removes the last one. Arrows show in the report; the original photo is never altered.
-   **Room dimensions** (optional): Width, Depth and Ceiling height boxes sit under Location. Dimensions are in feet: type a plain number such as `24`, or feet and inches such as `24' 6"`. Filled-in dimensions show in the pin list, the report's pin summary (a Room column appears when any pin has them), the Issues list and each pin's details.
-   **Pin in the wrong spot?** Open the pin and tap **Move pin** (bottom of its details), then tap the right spot on the plan. Photos, notes and everything else stay with the pin. To move it to another sheet, switch sheets with the tabs before you tap. **Cancel moving** at the bottom of the screen leaves it where it was. A pin with no pin shows **Place on plan** instead.
+   **Room dimensions** (optional): open **Room dimensions** under Notes for Width, Depth and Ceiling height boxes. Dimensions are in feet: type a plain number such as `24`, or feet and inches such as `24' 6"`. Filled-in dimensions show in the pin list, the report's pin summary (a Room column appears when any pin has them), the Issues list and each pin's details.
+   **Pin in the wrong spot?** Open the pin and tap **Move pin** (bottom of its details), then tap the right spot on the plan. Photos, notes and everything else stay with the pin. To move it to another sheet, switch sheets with the tabs before you tap. **Cancel moving** at the bottom of the screen leaves it where it was. A pin that isn't on the plan yet (for example one added before the plan was loaded) shows **Place on plan** instead.
 3. Tick **Issue** (next to **Add from library**) on any pin that's a problem. Its pin turns red, and the report lists it under **Issues**.
    On an iPad (or any large screen) held in landscape, the plan and **+ Drop pin** sit on the left and the list of pins on the right.
 4. GPS is off by default. Turn on **Record GPS with each new pin** in Survey settings to save a location fix with each new pin (works offline too).
-5. **Build report (PDF)** builds the report. Each pin that has photos starts on a new page. Every placed pin includes a close-up of the plan around its pin (adjust `SNIP_FRACTION` in `app.js` to show more or less of the sheet). Then tap **Share…** to send it to Mail, Teams, Files or AirDrop. If you're offline, save it to Files and send it later.
+5. The **share** button (top right, beside the survey name) makes the PDF report; the message at the bottom shows how far it has got. Each pin that has photos starts on a new page. Every placed pin includes a close-up of the plan around its pin (adjust `SNIP_FRACTION` in `js/report.js` to show more or less of the sheet). Then tap **Share…** to send it to Mail, Teams, Files or AirDrop. If you're offline, save it to Files and send it later.
 6. Once the report is shared, delete the survey (Survey settings → Delete survey) to free up space.
 
 ## Sync and sharing (Cloudflare hosting with sync turned on)
 
-When the app is hosted on Cloudflare with sync set up (see `CLOUDFLARE-SETUP.md`, step 7), surveys follow your sign-in:
+**The sync server isn't in this repository.** The app has the sync code (`js/sync.js`), but it needs a server (`_worker.js`, run on Cloudflare Pages) and setup steps (`CLOUDFLARE-SETUP.md`) that were never added here. Without that server, sync stays switched off and none of this section applies. If you have those files, add them to the repository and this section describes what you get.
 
-- **Your surveys on all your devices.** Everything still saves on the device first and works with no signal. Changes upload when there's a signal: when the app opens, when you go back to the Surveys list, and a few seconds after an edit. The line under **Surveys** shows the state (**Synced 10:41 AM**, **2 changes waiting**, **Offline**). **Sync now** forces it.
+When the app is hosted on Cloudflare with sync set up, surveys follow your sign-in:
+
+- **Your surveys on all your devices.** Everything still saves on the device first and works with no signal. Changes upload when there's a signal: when the app opens, when you go back to the Surveys list, and a few seconds after an edit. The line under **Surveys** shows the state (**Synced 10:41 AM**, **2 changes waiting to sync**, **Offline**). **Sync now** forces it.
 - **Private by default.** Only you see your surveys.
 - **Public.** In **Survey settings**, tick **Public** to share a survey with the whole team, read-only. It appears for them under **Team surveys**. They can look through it and build the report but can't change it. Untick it to make it private again.
 - **Same survey changed on two devices before they synced:** nothing is lost. The first device to sync keeps the survey, and the other device's version is saved as "… (copy from this device)".
@@ -76,19 +78,13 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 
 ## Good to know
 
-- **Data lives only on that phone.** If the app is deleted from the Home Screen, its surveys go with it. Share the report or export the survey file before you remove the app or switch phones.
+- **Data lives only on that phone** unless sync is on. If the app is deleted from the Home Screen, its surveys go with it. Share the report or export the survey file before you remove the app or switch phones.
 - **Use the Home Screen icon, not a Safari tab.** iPhone can clear data for websites that haven't been opened in a while, but it doesn't do that for installed Home Screen apps.
-- **Report header/footer:** Set by the `BRAND` line near the top of `app.js` (name, tagline and an optional web address). Edit them there.
-- **Updating the app:** Replace the files on the host, then change `VERSION` at the top of `sw.js` (for example `sitewalk-1.0.1`). From v1.7.3 on, phones check for updates whenever the app is opened or brought back to the screen with a signal, and switch to the new version on their own (after you close any pin or photo you have open). Existing surveys are kept. The version number is shown at the bottom of the Surveys screen.
+- **Updating the app:** phones check for updates whenever the app is opened or brought back to the screen with a signal, and switch to the new version on their own (after you close any pin or photo you have open). Existing surveys are kept. The version number is shown at the bottom of the Surveys screen.
 
-## Files
+## Where the code comes from
 
-| File | Purpose |
-|---|---|
-| `index.html` | App screens and styling |
-| `app.js` | App logic, on-phone storage, PDF report builder |
-| `sw.js` | Offline support (caches the app on the phone) |
-| `manifest.webmanifest`, `icons/` | Home Screen name and icon |
-| `_worker.js` | Sync server (runs on Cloudflare Pages; ignored by other hosts) |
-| `CLOUDFLARE-SETUP.md` | Hosting on Cloudflare Pages behind team sign-in (one-time email codes) |
-| `vendor/` | PDF reader (pdf.js), PDF writer (jsPDF) and PDF page extractor (pdf-lib, for sharp zoom), bundled so nothing loads from the internet |
+LikeNew is built from the same code as Lumber & Light's other survey app, with its own name, and it keeps its surveys and settings apart from it. The files here are the build: they're replaced in full each time, so make changes in the shared code and build again (its README, under **Brands**, has the steps). Surveys saved by LikeNew 1.4.1 open unchanged in this version.
+
+---
+_Built from the shared app code (commit `a8860a6f12cf`) with `tools/build-brand.mjs likenew`. Change the code there, not here: this folder is replaced on every build._
