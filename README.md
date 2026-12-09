@@ -2,6 +2,8 @@
 
 Drop pins on a site plan, add photos and notes at each pin, and share a PDF report. After the first install it runs with no internet at all. Surveys save on the device and, on Cloudflare hosting with sync, follow each person's sign-in.
 
+**Using the app?** The [how-to guide](https://chrisplange.github.io/likenew/guide.html), with pictures, is also in the app: ⚙ on the Surveys screen → **How to use**. It works with no signal.
+
 ## 1. Host it once (you, about 10 minutes)
 
 The app is a folder of static files. It needs to live at an **https://** address, because phones only allow offline mode on secure sites. It needs no server and no database: surveys are stored on each phone. Survey data only leaves the phone when someone shares a report or a survey file, or turns on sync (below).
@@ -87,4 +89,4 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 LikeNew is built from the same code as Lumber & Light's other survey app, with its own name, and it keeps its surveys and settings apart from it. The files here are the build: they're replaced in full each time, so make changes in the shared code and build again (its README, under **Brands**, has the steps). Surveys saved by LikeNew 1.4.1 open unchanged in this version.
 
 ---
-_Built from the shared app code (commit `a8860a6f12cf`) with `tools/build-brand.mjs likenew`. Change the code there, not here: this folder is replaced on every build._
+_Built from the shared app code (commit `87cb08fa6dbf`) with `tools/build-brand.mjs likenew`. Change the code there, not here: this folder is replaced on every build._
