@@ -17,7 +17,7 @@
 <link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/TimelessSerif-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <script>
-/* Theme: same scheme as Hoplite. likenew.theme = auto | linen | dark → <html data-theme="linen|dark">. Linen is the default. */
+/* Theme: same scheme as Hoplite. KEY = auto | linen | dark → <html data-theme="linen|dark">. Linen is the default. */
 (function () {
   var KEY = 'likenew.theme', t = 'linen', mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
   try { t = localStorage.getItem(KEY) || 'linen'; } catch (e) {}
@@ -39,9 +39,9 @@
   });
 </script>
 <style>
-/* LikeNew — Swiss-structured UI on Hoplite's Linen / Dark tokens.
+/* Swiss-structured UI on Hoplite's Linen / Dark tokens.
    Layout: one-column field tool. Survey list → survey (plan with numbered pins, stop log, full-screen stop editor).
-   Theme: <html data-theme="linen|dark">, chosen in Appearance (localStorage likenew.theme = auto | linen | dark). */
+   Theme: <html data-theme="linen|dark">, chosen in Appearance (localStorage KEY in the script above = auto | linen | dark). */
 @font-face{font-family:"Inter";src:url(fonts/inter-var.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 /* Wordmark only. Timeless Serif, Timeless Free Font License: see fonts/TimelessSerif-LICENSE.pdf */
 @font-face{font-family:"Timeless Serif";src:url(fonts/TimelessSerif-Medium.woff2) format("woff2");font-weight:500;font-style:normal;font-display:block}
@@ -79,7 +79,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--content);color:var(--label);font-family:var(--f);font-size:17px;line-height:1.41;letter-spacing:-.014em;
   -webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss03"}
-/* Page itself never zooms; only the plan window does (handled in app.js) */
+/* Page itself never zooms; only the plan window does (handled in js/zoom.js) */
 html,body{touch-action:pan-x pan-y}
 body{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 img{max-width:100%}
@@ -316,7 +316,22 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
 .actionbar .in{max-width:900px;margin:0 auto}
 .actionbar .btn{width:100%;min-height:50px;font-size:17px;letter-spacing:-.015em}
 /* Tablet / large screen in landscape, with a plan loaded: plan + button on the left, stops on the right */
-.shead{display:flex;flex-direction:column;gap:16px}
+.shead{display:flex;flex-direction:row;align-items:flex-start;gap:12px}
+.shead .stitle{flex:1;min-width:0}
+/* Round icon button (44 × 44 pt), as iOS toolbar buttons: Share report, beside the survey name */
+.iconbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;
+  background:var(--btn);color:var(--label);-webkit-tap-highlight-color:transparent;transition:background-color var(--t) var(--ease),opacity var(--t) var(--ease)}
+@media (hover:hover){.iconbtn:hover{background:var(--btn-hover)}}
+.iconbtn:focus-visible{box-shadow:0 0 0 2px var(--content),0 0 0 4px var(--accent)}
+.iconbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn[aria-disabled="true"]{opacity:.45}                 /* nothing to share yet: still tappable, says why */
+.iconbtn .spin{display:none;width:18px;height:18px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
+.iconbtn[aria-busy="true"] svg{display:none}
+.iconbtn[aria-busy="true"] .spin{display:block;animation:spin .8s linear infinite}
+.iconbtn .lbl{display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes spinfade{from{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.iconbtn[aria-busy="true"] .spin{animation:spinfade 1s ease-in-out infinite alternate}}
 .leftcol,.rightcol{display:flex;flex-direction:column;gap:16px;min-width:0}
 .rightcol{gap:0}
 @media (min-width:900px) and (orientation:landscape){
@@ -327,6 +342,9 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
     grid-template-columns:minmax(0,1.75fr) minmax(320px,1fr);grid-template-rows:auto minmax(0,1fr);gap:14px 28px;padding-block:16px}
   #surveyView.split .shead{grid-column:1 / -1;flex-direction:row;align-items:center;gap:16px}
   #surveyView.split .shead .stitle{flex:1;min-width:0}
+  /* Room to spare: the share button says Share */
+  #surveyView.split #reportBtn{width:auto;gap:8px;padding:0 18px 0 15px;border-radius:22px;font-weight:600;font-size:15px;letter-spacing:-.01em}
+  #surveyView.split #reportBtn .lbl{display:inline}
   #surveyView.split .leftcol{min-height:0;gap:10px}
   #surveyView.split #mapPanel{flex:1;min-height:0;display:flex;flex-direction:column}
   #surveyView.split .mapscroll{flex:1;max-height:none;min-height:0}
@@ -491,7 +509,27 @@ body.editing{overflow:hidden}
 .cardmenu button + button{border-top:1px solid var(--sep-soft);border-radius:0}
 .cardscrim{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--window) 40%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 @media (prefers-reduced-motion:no-preference){.cardscrim:not([hidden]){animation:fade .2s var(--ease)}.cardscrim.leaving{animation:fadeout .18s var(--ease) forwards}}
-/* ---------- exits: everything that fades in also fades out (vanish() in app.js adds .leaving) ---------- */
+/* ---------- Google Drive backup ---------- */
+.menusep{height:1px;background:var(--sep-soft);margin:6px 4px}
+#driveItem{padding-left:12px}
+.drivestat{font-size:13px!important;color:var(--label3)!important}
+.drivestat.bad{color:var(--red)!important}
+.coderow{margin:4px 0 12px}
+.coderow .row{margin-top:6px;gap:8px;flex-wrap:nowrap}
+.coderow .field{font:600 20px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;min-width:0;flex:1}
+.coderow .field.plainf{font:inherit;font-size:16px;letter-spacing:normal}
+.teamh{font-size:11px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.09em;margin:16px 0 6px}
+.teamlist{list-style:none;margin:0 0 8px;padding:0;max-height:220px;overflow:auto}
+.teamlist li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--sep)}
+.teamlist li span{display:flex;flex-direction:column;min-width:0}
+.teamlist li small{color:var(--label3);font-size:12px}
+.teamcode{font:600 26px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;background:var(--content);border:1px solid var(--sep);border-radius:12px;padding:12px 14px;margin:8px 0;text-align:center;user-select:all;-webkit-user-select:all}
+#teamDlg .card{max-height:88vh;overflow:auto}
+.codeerr{color:var(--red)!important;font-size:13px!important;margin:6px 0 0!important}
+.linkbtn{align-self:flex-start;border:0;background:none;padding:6px 0;font-size:15px;color:var(--red);min-height:36px}
+.linkbtn.plain{color:var(--label);text-decoration:underline;text-underline-offset:3px;display:block}
+.btn.small{min-height:34px;padding:6px 12px;font-size:14px}
+/* ---------- exits: everything that fades in also fades out (vanish() in js/util.js adds .leaving) ---------- */
 .leaving{pointer-events:none}
 .hint{transition:color var(--t) var(--ease)}
 @media (prefers-reduced-motion:no-preference){
@@ -528,16 +566,20 @@ body.editing{overflow:hidden}
         <button role="menuitemradio" data-theme-opt="linen" aria-checked="false">Linen</button>
         <button role="menuitemradio" data-theme-opt="dark" aria-checked="false">Dark</button>
         <button role="menuitemradio" data-theme-opt="auto" aria-checked="false">Automatic<small>Matches your device</small></button>
+        <div class="menusep"></div>
+        <div class="menuhead">Backup</div>
+        <button role="menuitem" id="driveItem">Google Drive<small id="driveItemSub">Off</small></button>
       </div>
     </div>
   </div></header>
   <main class="wrap">
+    <div class="banner" id="driveBanner" hidden><p>Drive backup is paused. Sign in to Google to continue.</p><button id="driveBannerGo" class="btn primary">Sign in</button></div>
     <div class="banner" id="signinBanner" hidden><p>Sign-in expired. Surveys still save here, but won't sync or update until you sign in.</p><button id="signinGo" class="btn primary">Sign in</button></div>
     <div class="banner" id="installBanner" hidden><p id="installText"></p><button id="installGo" class="btn primary" hidden>Install</button><button id="installX" aria-label="Dismiss">✕</button></div>
     <div class="row listhead">
       <div class="lh-title">
         <h1 class="pg">Surveys</h1>
-        <p class="sub" id="listSub">Saved on this device. Works without a signal.</p>
+        <p class="sub" id="listSub" hidden></p>
       </div>
       <button class="btn" id="importBtn">Import</button>
       <button class="btn primary" id="newBtn">+ New survey</button>
@@ -545,7 +587,7 @@ body.editing{overflow:hidden}
     <p class="syncline" id="syncLine" hidden><span id="syncText"></span> <button type="button" id="syncNowBtn">Sync now</button></p>
     <form class="form" id="newForm" hidden autocomplete="off">
       <label class="fl">Site / project name
-        <input class="field" id="nsName" maxlength="90" placeholder="e.g. Zoo — Savanna exhibit" required>
+        <input class="field" id="nsName" maxlength="90" placeholder="Survey name" required>
       </label>
       <label class="fl">Surveyor
         <input class="field" id="nsSurveyor" maxlength="60" placeholder="Your name">
@@ -581,10 +623,8 @@ body.editing{overflow:hidden}
       <input id="svName" aria-label="Survey name" maxlength="90" placeholder="Name this survey">
       <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
     </div>
-    <div class="row">
-      <span class="spacer"></span>
-      <button class="btn dark" id="reportBtn" disabled>Build report</button>
-    </div></div>
+    <button class="iconbtn" id="reportBtn" aria-label="Share report" title="Share report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg><span class="spin" aria-hidden="true"></span><span class="lbl" aria-hidden="true">Share</span></button>
+    </div>
     <div class="leftcol">
       <section class="panel" id="mapPanel" aria-label="Site plan"></section>
       <div class="actionbar" id="actionBar"><div class="in"><button class="btn primary" id="addBtn">+ Drop pin</button></div></div>
@@ -698,6 +738,42 @@ body.editing{overflow:hidden}
   </div>
 </div>
 
+<div class="modal" id="driveDlg" hidden role="dialog" aria-labelledby="driveTitle">
+  <div class="card">
+    <h3 id="driveTitle">Google Drive backup</h3>
+    <p id="driveInfo"></p>
+    <label class="check" id="drivePdfRow" hidden><input type="checkbox" id="drivePdf"> Also save the PDF report of the open survey</label>
+    <p class="drivestat" id="driveStat" hidden></p>
+    <form class="coderow" id="driveCodeRow" hidden>
+      <label class="fl" for="driveCode">Code shown after signing in</label>
+      <div class="row"><input class="field" id="driveCode" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" maxlength="16" placeholder="7K3QM-9XD2A" spellcheck="false"><button class="btn primary" type="submit">Finish</button></div>
+      <p class="codeerr" id="driveCodeErr" role="alert" hidden></p>
+    </form>
+    <div class="row">
+      <button class="btn primary" id="driveGo">Connect Google Drive</button>
+      <button class="btn" id="driveNow" hidden>Back up now</button>
+      <span class="spacer"></span>
+      <button class="btn" id="driveClose">Done</button>
+    </div>
+    <form class="coderow" id="driveJoinRow" hidden>
+      <label class="fl" for="driveJoinCode">Invite code from the team owner</label>
+      <div class="row"><input class="field" id="driveJoinCode" autocomplete="off" autocapitalize="characters" autocorrect="off" maxlength="16" placeholder="7K3QM-9XD2A" spellcheck="false"><button class="btn primary" type="submit">Join</button></div>
+      <p class="codeerr" id="driveJoinErr" role="alert" hidden></p>
+    </form>
+    <button class="linkbtn plain" id="driveJoin" hidden>Join a team with an invite code</button>
+    <button class="linkbtn plain" id="driveTeam" hidden>Team backup…</button>
+    <button class="linkbtn" id="driveOff" hidden>Disconnect</button>
+  </div>
+</div>
+
+<div class="modal" id="teamDlg" hidden role="dialog" aria-labelledby="teamTitle">
+  <div class="card">
+    <h3 id="teamTitle">Team backup</h3>
+    <div id="teamBody"></div>
+    <div class="row"><span class="spacer"></span><button class="btn" id="teamClose">Done</button></div>
+  </div>
+</div>
+
 <div class="modal" id="impAsk" hidden role="dialog" aria-label="Survey already on this device">
   <div class="card">
     <h3>Already on this device</h3>
@@ -713,8 +789,7 @@ body.editing{overflow:hidden}
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
-<script src="app.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
