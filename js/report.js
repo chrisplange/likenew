@@ -362,10 +362,12 @@ async function buildReport(progress) {
       y += 8;
     }
     const ph = p.photos || [];
+    /* Photos go in a grid of two columns. Each photo fits inside a cell (aspect ratio kept), sized so that two rows,
+       captions included, fill a page: two photos under the pin's details, then up to four on each page after. A photo
+       never splits across pages. A row that is just short of room on a page is shrunk a little to stay there. */
     const gap = 12, colW = (CW - gap) / 2;
-    /* Up to 4 photos are fitted onto the pin's page, smaller if need be, as long as every photo's long side stays
-       at least MIN_PHOTO pt (about 2 in); more than that, or too small, and they flow on to the next page at full size. */
-    const MIN_PHOTO = 140, FIT_MAX = 4;
+    const CAP_H = 2 * 10.5, ROW_EXTRA = 6 + CAP_H + 8;           // gap above the caption, two caption lines, gap below
+    const CELL_H = Math.floor((BOTTOM - CT - 2 * ROW_EXTRA) / 2), MIN_SCALE = 0.75;
     const loadPhoto = async j => {
       done++; progress(`Adding photo ${done} of ${totalPhotos}…`);
       const mk = photoMarks(p, ph[j]);
@@ -373,41 +375,30 @@ async function buildReport(progress) {
       try { im = await reportImage(ph[j], 1400, mk.length ? (ctx, w, h) => drawMarksCanvas(ctx, w, h, mk) : null); } catch (e) { console.warn('photo skipped', e); }
       if (!im) return null;
       let w = colW, h = colW * im.h / im.w;
-      if (h > colW * 1.3) { h = colW * 1.3; w = h * im.w / im.h; }
+      if (h > CELL_H) { h = CELL_H; w = h * im.w / im.h; }
       return { im, w, h, label: `${stopTag(p, true)}.${j + 1}`, name: photoName(p, ph[j]) };
     };
-    const CAP_H = 2 * 10.5;                        // a caption is at most 2 lines; the fit reserves that much per row
-    const drawRow = (row, scale) => {
-      // Photos sit side by side from the left margin, each caption right under its own photo
+    let rowsHere = 0, pageHere = pageNo();
+    for (let i = 0; i < ph.length; i += 2) {
+      const row = (await Promise.all(ph.slice(i, i + 2).map((_, k) => loadPhoto(i + k)))).filter(Boolean);
+      if (!row.length) continue;
       doc.setFontSize(8.5);
-      row.forEach(q => { q.cw = Math.max(q.w * scale, 110); font(q.name ? 'bold' : 'normal'); q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, q.cw); if (q.lines.length > 2) { q.lines.length = 2; q.lines[1] = q.lines[1].replace(/.{0,2}$/, '…'); } });
-      const capH = Math.max(...row.map(q => q.lines.length)) * 10.5, imgH = Math.max(...row.map(q => q.h)) * scale;
-      ensure(imgH + 6 + capH);
-      let x = M;
-      row.forEach(q => {
-        const qw = q.w * scale, qh = q.h * scale;
+      row.forEach(q => { font(q.name ? 'bold' : 'normal'); q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, colW); if (q.lines.length > 2) { q.lines.length = 2; q.lines[1] = q.lines[1].replace(/.{0,2}$/, '…'); } });
+      const capH = Math.max(...row.map(q => q.lines.length)) * 10.5, imgH = Math.max(...row.map(q => q.h));
+      if (pageNo() !== pageHere) { pageHere = pageNo(); rowsHere = 0; }   // the notes ran on to a new page
+      let scale = 1;
+      const room = BOTTOM - y - 6 - capH - 8;
+      if (rowsHere >= 2 || room < imgH) {
+        if (rowsHere < 2 && room >= imgH * MIN_SCALE) scale = room / imgH;
+        else { doc.addPage(); y = CT; pageHere = pageNo(); rowsHere = 0; }
+      }
+      row.forEach((q, k) => {
+        const x = M + k * (colW + gap), qw = q.w * scale, qh = q.h * scale;
         doc.addImage(q.im.data, 'JPEG', x, y, qw, qh, undefined, 'FAST');
         font(q.name ? 'bold' : 'normal'); doc.setFontSize(8.5); doc.setTextColor(...(q.name ? BLACK : MID));
         doc.text(q.lines, x, y + qh + 12, { lineHeightFactor: 1.2 });
-        x += Math.max(qw, q.cw) + gap;
       });
-      y += imgH + 6 + capH + 8;
-    };
-    if (ph.length && ph.length <= FIT_MAX) {
-      const got = (await Promise.all(ph.map((_, j) => loadPhoto(j)))).filter(Boolean);   // one pin's few photos: fine to hold at once
-      const rows = []; for (let i = 0; i < got.length; i += 2) rows.push(got.slice(i, i + 2));
-      if (rows.length) {
-        const fixed = rows.length * (CAP_H + 6 + 8) + 2, imgs = rows.map(r => Math.max(...r.map(q => q.h)));
-        const room = BOTTOM - y - fixed, need = imgs.reduce((a, b) => a + b, 0);
-        let scale = 1;
-        if (need > room && room > 0) { const f = room / need; if (Math.min(...got.map(q => Math.max(q.w, q.h))) * f >= MIN_PHOTO) scale = f; }
-        for (const r of rows) drawRow(r, scale);
-      }
-    } else {
-      for (let i = 0; i < ph.length; i += 2) {
-        const row = []; for (let j = i; j < Math.min(i + 2, ph.length); j++) { const q = await loadPhoto(j); if (q) row.push(q); }
-        if (row.length) drawRow(row, 1);
-      }
+      y += imgH * scale + 6 + capH + 8; rowsHere++;
     }
     y += 14;
   };

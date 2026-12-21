@@ -1,5 +1,5 @@
 /* Photos on a pin: adding, the photo viewer, photo names and markup (arrows and text). */
-import { $, appear, ls, shrink, stopTag, storageMsg, toast, twoTap, vanish } from './util.js';
+import { $, appear, calm, ls, shrink, stopTag, storageMsg, toast, twoTap, vanish } from './util.js';
 import { blobURL, dropURL, idb, putBlob } from './db.js';
 import { S, sel, whileBusy } from './state.js';
 import { renderSurvey } from './sheets.js';
@@ -49,6 +49,24 @@ function openLightbox(i) {
   $('lbCap').textContent = `${stopTag(p)} · ${i + 1} of ${p.photos.length}`;
   renderMarks();
   $('lbName').value = photoName(p, p.photos[i]);
+  renderNav();
+}
+/* ---- Flipping through a pin's photos in the viewer: the arrows at its sides, ← and →, or a swipe.
+   Not while zoomed in (a swipe pans the photo then) or in Markup (it draws). Stops at the first and last photo. ---- */
+function renderNav() {
+  const p = sel(), n = p ? p.photos.length : 0;
+  $('lbPrev').hidden = $('lbNext').hidden = n < 2;
+  $('lbPrev').disabled = lbIdx <= 0; $('lbNext').disabled = lbIdx >= n - 1;
+}
+function stepPhoto(d) {
+  const p = sel(); if (!p || MK.on || $('lb').hidden) return false;
+  const j = lbIdx + d; if (j < 0 || j >= p.photos.length) return false;
+  if (document.activeElement === $('lbName')) $('lbName').blur();      // saves the name typed so far
+  const kb = document.activeElement === $('lbPrev') || document.activeElement === $('lbNext');
+  openLightbox(j);
+  if (kb && document.activeElement !== $(d < 0 ? 'lbPrev' : 'lbNext')) $(d < 0 ? 'lbPrev' : 'lbNext').focus();
+  if (!calm()) $('lbPic').animate([{ transform: `translateX(${d * 36}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'cubic-bezier(.4,0,.2,1)' });
+  return true;
 }
 /* ---- Photo names: stored per photo id on the stop ---- */
 function photoName(p, id) { return (p && p.captions && p.captions[id]) || ''; }
@@ -166,7 +184,8 @@ function renderTools() {
   ti.hidden = !showText;
   if (showText && document.activeElement !== ti) ti.value = m.text;
   const h = $('lbHint');
-  h.textContent = !MK.on ? 'Pinch or double-tap to zoom'
+  const many = (sel()?.photos.length || 0) > 1;
+  h.textContent = !MK.on ? (many ? 'Swipe for the next photo · pinch or double-tap to zoom' : 'Pinch or double-tap to zoom')
     : MK.kb ? (m ? (isText(m) ? 'Arrow keys move it · + and − resize · [ ] pick another · Delete removes' : 'Arrow keys move it · Option+arrows turn it · + and − resize · [ ] pick another')
       : '[ and ] pick a mark · A adds an arrow · T adds a label')
     : !m ? (MK.list.length ? 'Drag to draw an arrow · tap a mark to change it' : 'Drag from the start of the arrow to what it points at')
@@ -578,6 +597,13 @@ function start() {
   $('lbImg').addEventListener('load', lbFit);
   if (window.ResizeObserver) new ResizeObserver(() => { if (!$('lb').hidden) { lbFit(); lbClamp(); lbApply(); } }).observe($('lbPic'));
   $('lbMarkup').onclick = () => setMarkup(true);
+  $('lbPrev').onclick = () => stepPhoto(-1);
+  $('lbNext').onclick = () => stepPhoto(1);
+  document.addEventListener('keydown', e => {
+    if ($('lb').hidden || MK.on || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;   // typing a photo name: arrows move the cursor
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { if (stepPhoto(e.key === 'ArrowLeft' ? -1 : 1)) e.preventDefault(); }
+  });
   $('mkDone').onclick = () => setMarkup(false);
   $('mkUndo').onclick = () => undoRedo('undo');
   $('mkRedo').onclick = () => undoRedo('redo');
@@ -629,12 +655,14 @@ function start() {
   (function attachLbZoom() {
     const pic = $('lbPic');
     const rel = (x, y) => { const r = pic.getBoundingClientRect(); return { x: x - (r.left + r.width / 2), y: y - (r.top + r.height / 2) }; };
-    let pinch = null, pan = null, lastTap = 0;
+    let pinch = null, pan = null, lastTap = 0, swipe = null;
+    const swipeDx = t => swipe ? t.clientX - swipe.x0 : 0;
     pic.addEventListener('touchstart', e => {
       e.preventDefault();
       const t = e.touches;
       if (MK.on && t.length === 1) { mkDown(t[0].clientX, t[0].clientY); if (MK.drag) MK.drag.tid = t[0].identifier; pan = null; return; }
       if (t.length === 2) mkCancel();
+      swipe = null;
       if (t.length === 2) {
         const m = rel((t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
         pinch = { d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1, s: LB.s, u: (m.x - LB.x) / LB.s, v: (m.y - LB.y) / LB.s };
@@ -644,6 +672,7 @@ function start() {
         if (now - lastTap < 300) { lbZoomTo(LB.s > 1 ? 1 : 2.5, p.x, p.y); lastTap = 0; pan = null; return; }
         lastTap = now;
         pan = { x0: t[0].clientX, y0: t[0].clientY, x: LB.x, y: LB.y };
+        if (LB.s <= 1.01 && (sel()?.photos.length || 0) > 1) swipe = { x0: t[0].clientX, y0: t[0].clientY, t: now, id: t[0].identifier };
       }
     }, { passive: false });
     pic.addEventListener('touchmove', e => {
@@ -655,12 +684,25 @@ function start() {
         LB.s = Math.max(1, Math.min(6, pinch.s * Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) / pinch.d));
         LB.x = m.x - pinch.u * LB.s; LB.y = m.y - pinch.v * LB.s;
         lbClamp(); lbApply();
+      } else if (swipe && t.length === 1) {                        // the photo follows the finger sideways
+        const dx = swipeDx(t[0]), dy = t[0].clientY - swipe.y0;
+        if (Math.abs(dy) > Math.abs(dx) * 1.2 && Math.abs(dy) > 12) { swipe = null; lbApply(); return; }   // mostly up or down: not a swipe
+        const p = sel(), edge = (dx > 0 && lbIdx <= 0) || (dx < 0 && p && lbIdx >= p.photos.length - 1);
+        $('lbStage').style.transform = `translateX(${edge ? dx / 4 : dx}px)`;   // resists at the first and last photo
       } else if (pan && t.length === 1 && LB.s > 1) {
         LB.x = pan.x + (t[0].clientX - pan.x0); LB.y = pan.y + (t[0].clientY - pan.y0);
         lbClamp(); lbApply();
       }
     }, { passive: false });
     const end = e => {
+      if (swipe && !e.touches.length) {
+        const c = [...e.changedTouches].find(x => x.identifier === swipe.id), dx = c ? swipeDx(c) : 0, fast = Date.now() - swipe.t < 700;
+        swipe = null;
+        $('lbStage').style.transition = 'transform .18s cubic-bezier(.4,0,.2,1)';
+        const moved = e.type === 'touchend' && Math.abs(dx) > 50 && fast && stepPhoto(dx < 0 ? 1 : -1);
+        if (moved) lastTap = 0;                                      // a swipe is not the first tap of a double-tap
+        lbApply(); setTimeout(() => { $('lbStage').style.transition = ''; }, 200);
+      }
       if (MK.drag && (!e.touches.length || [...e.changedTouches].some(c => c.identifier === MK.drag.tid))) { if (e.type === 'touchcancel') mkCancel(); else mkUp(); return; }
       if (e.touches.length < 2) pinch = null;
       if (e.touches.length === 1) pan = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, x: LB.x, y: LB.y };
