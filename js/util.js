@@ -44,15 +44,17 @@ function storageMsg(e) {
     return 'This device is out of room for the app. Share and delete an old survey to free space.';
   return 'Could not save: ' + (e && e.message ? e.message : e);
 }
+/* `label` can be a function, for a button whose wording depends on what's open. */
 function twoTap(btn, label, confirmLabel, action) {
-  btn.textContent = label;
+  const text = () => typeof label === 'function' ? label() : label;
+  btn.textContent = text();
   btn.onclick = async () => {
     if (!btn.classList.contains('confirm')) {
       btn.classList.add('confirm'); btn.textContent = confirmLabel;
-      clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('confirm'); btn.textContent = label; }, 5000);
+      clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('confirm'); btn.textContent = text(); }, 5000);
       return;
     }
-    clearTimeout(btn._t); btn.classList.remove('confirm'); btn.textContent = label;
+    clearTimeout(btn._t); btn.classList.remove('confirm'); btn.textContent = text();
     await action();
   };
 }
@@ -81,4 +83,9 @@ function dropCanvas(c) { if (!c) return; c.width = c.height = 0; c.remove(); } /
 /* getContext returns null once iOS's canvas memory budget is used up */
 function ctx2d(c) { const x = c.getContext('2d'); if (!x) { dropCanvas(c); throw new Error('the device ran out of memory for images'); } return x; }
 
-export { $, appear, calm, ctx2d, dropCanvas, esc, fmtDate, hideToast, loadImg, ls, shrink, storageMsg, toast, twoTap, uid, vanish };
+/* General notes are kept like pins (photos, notes, issue) but have no spot on the plan and their own numbers:
+   "Note 1", "Note 2"… alongside "Pin 1", "Pin 2"…. `short` gives "N1" for tight spaces. */
+const isNote = p => !!(p && p.general);
+const stopTag = (p, short) => (isNote(p) ? (short ? 'N' : 'Note ') : (short ? '' : 'Pin ')) + p.n;
+
+export { $, appear, calm, ctx2d, dropCanvas, esc, fmtDate, hideToast, isNote, loadImg, ls, shrink, stopTag, storageMsg, toast, twoTap, uid, vanish };

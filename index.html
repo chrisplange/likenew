@@ -167,7 +167,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .badge.wait{border-style:dashed;border-color:var(--sep);background:transparent}
 .shareBox{display:flex;flex-direction:column;gap:8px;padding-bottom:14px;border-bottom:1px solid var(--sep-soft)}
 .ownerOnly{display:flex;flex-direction:column;gap:12px}
-body.ro #actionBar,body.ro #addSheetBtn,body.ro #sCam,body.ro #sLib,body.ro #sMove,body.ro #sDel,body.ro #lbMarkup,body.ro #lbDel,body.ro .ownerOnly,body.ro #shareBox{display:none!important}
+body.ro #actionBar,body.ro #addNoteBtn,body.ro #addSheetBtn,body.ro #sCam,body.ro #sLib,body.ro #sMove,body.ro #sDel,body.ro #lbMarkup,body.ro #lbDel,body.ro .ownerOnly,body.ro #shareBox{display:none!important}
 body.ro{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
 
 /* ---------- type ---------- */
@@ -278,6 +278,9 @@ select.field{appearance:none;-webkit-appearance:none;padding-right:34px;backgrou
 .stop .zone{font-size:17px;font-weight:600;letter-spacing:-.015em;overflow-wrap:anywhere}
 .stop.issue{box-shadow:inset 3px 0 0 var(--red)}
 .stop.issue .num{background:var(--red);color:#fff}
+.stop.gen .num{font-size:13px;border-radius:50%}
+.notesec{margin-top:26px}
+#noteHead > .row{margin-top:10px}
 .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:2px 6px;border-radius:3px;vertical-align:2px;margin-left:6px}
 .tag.issue{background:var(--red);color:#fff}
 .issuebox{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:0;border-radius:var(--r-ctl);background:var(--btn);cursor:pointer;font-size:15px;-webkit-tap-highlight-color:transparent;
@@ -352,6 +355,7 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
   #surveyView.split .actionbar .in{max-width:none}
   #surveyView.split .rightcol{min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));padding-right:2px}
   #surveyView.split .sec{position:sticky;top:0;background:var(--content);z-index:1;margin-top:0;padding-bottom:8px;margin-bottom:0}
+  #surveyView.split .notesec{margin-top:22px}
 }
 /* Stop editor: full screen */
 .sheet{position:fixed;inset:0;z-index:20;background:var(--sheet);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
@@ -370,9 +374,15 @@ body.editing{overflow:hidden}
 .zchip{border:0;background:var(--fill2);border-radius:var(--r-ctl);padding:4px 11px;font-size:15px;font-weight:500;min-height:32px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--label2);
   transition:background-color var(--t) var(--ease)}
 @media (hover:hover){.zchip:hover{background:var(--fill)}}
-.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px}
+.photos{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px}
 .photos button{padding:0;border:0;background:var(--fill2);border-radius:var(--r-ctl);overflow:hidden;aspect-ratio:1;max-width:100%}
 .photos img{width:100%;height:100%;object-fit:cover;display:block}
+/* Reordering: hold (touch) or drag (mouse) a photo to move it */
+.photos button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;transition:transform .2s var(--ease),box-shadow .2s var(--ease)}
+.photos img{-webkit-user-drag:none;pointer-events:none}
+.photos button.still{animation:none}
+.photos button.lifted{z-index:3;transition:box-shadow .2s var(--ease);box-shadow:0 10px 26px rgba(0,0,0,.32);cursor:grabbing}
+.photos.sorting{cursor:grabbing}
 .status{font-size:15px;min-height:20px;color:var(--label3)}
 .status:empty{display:none}
 .status.err{color:var(--red)} .status.ok{color:var(--ok)}
@@ -651,7 +661,7 @@ body.editing{overflow:hidden}
     <div class="shead"><div class="stitle">
       <div class="banner" id="roBanner" hidden></div>
       <input id="svName" aria-label="Survey name" maxlength="90" placeholder="Name this survey">
-      <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
+      <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span id="cNotesWrap" hidden><b id="cNotes">0</b> <span id="cNotesLbl">notes</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
     </div>
     <button class="iconbtn" id="reportBtn" aria-label="Share report" title="Share report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg><span class="spin" aria-hidden="true"></span><span class="lbl" aria-hidden="true">Share</span></button>
     </div>
@@ -662,6 +672,11 @@ body.editing{overflow:hidden}
     <div class="rightcol">
     <h2 class="sec">Pins <span style="font-weight:400;letter-spacing:0;text-transform:none">in walk order</span></h2>
     <div class="stops" id="stopList"></div>
+    <div id="noteHead">
+      <h2 class="sec notesec">General notes <span style="font-weight:400;letter-spacing:0;text-transform:none">not tied to a spot</span></h2>
+      <div class="stops" id="noteList"></div>
+      <div class="row"><button class="btn" id="addNoteBtn">+ General note</button></div>
+    </div>
     <details class="settings" id="settings">
       <summary>Survey settings</summary>
       <div class="in">
@@ -709,7 +724,7 @@ body.editing{overflow:hidden}
     </div>
     <div class="status" id="sStatus"></div>
     <div class="photos" id="sPhotos"></div>
-    <label class="fl">Location
+    <label class="fl"><span id="sZoneLbl">Location</span>
       <input class="field" id="sZone" maxlength="90" placeholder="e.g. Main viewing deck" autocomplete="off">
     </label>
     <div class="zchips" id="sChips"></div>

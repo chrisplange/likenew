@@ -1,5 +1,5 @@
 /* The survey screen: plan sheets and their tabs, drawing the plan and its pins, back to the list, the Appearance menu. */
-import { $, appear, esc, uid, vanish } from './util.js';
+import { $, appear, esc, isNote, uid, vanish } from './util.js';
 import { blobURL, clearURLs, idb } from './db.js';
 import { S, show, touch } from './state.js';
 import { renderList } from './list.js';
@@ -37,7 +37,9 @@ async function showList() { await flushSaves(); driveSoon(2000); closeSheet(); S
 function renderSurvey(full) {
   const s = S.cur; if (!s) return;
   if (full || document.activeElement !== $('svName')) $('svName').value = s.name || '';
-  $('cStops').textContent = S.stops.length; $('cStopsLbl').textContent = S.stops.length === 1 ? 'pin' : 'pins';
+  const nNotes = S.stops.filter(isNote).length, nPins = S.stops.length - nNotes;
+  $('cStops').textContent = nPins; $('cStopsLbl').textContent = nPins === 1 ? 'pin' : 'pins';
+  $('cNotes').textContent = nNotes; $('cNotesLbl').textContent = nNotes === 1 ? 'note' : 'notes'; $('cNotesWrap').hidden = !nNotes;
   $('cPhotos').textContent = S.stops.reduce((a, p) => a + (p.photos?.length || 0), 0);
   $('svSurveyor').textContent = s.surveyor ? 'Surveyor: ' + s.surveyor : '';
   renderIssueCount();

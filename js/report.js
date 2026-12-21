@@ -1,6 +1,6 @@
 /* Building the PDF report. */
 import { BRAND } from './config.js';
-import { ctx2d, dropCanvas, fmtDate, loadImg } from './util.js';
+import { ctx2d, dropCanvas, fmtDate, isNote, loadImg, stopTag } from './util.js';
 import { dimsText, dimVal, hasDims } from './dims.js';
 import { blobURL, getBlob } from './db.js';
 import { S } from './state.js';
@@ -142,8 +142,9 @@ async function buildReport(progress) {
     lc.width = lc.height = 0;
   } catch (e) { logo = null; }
   const s = S.cur, stops = [...S.stops].sort((a, b) => a.n - b.n);
+  const pins = stops.filter(p => !isNote(p)), notes = stops.filter(isNote);   // general notes: no spot on the plan, their own numbers
   const totalPhotos = stops.reduce((a, p) => a + (p.photos?.length || 0), 0);
-  const issues = stops.filter(p => p.issue);
+  const issues = [...pins, ...notes].filter(p => p.issue);
   let y = CT;
   const ensure = (h) => { if (y + h > BOTTOM) { doc.addPage(); y = CT; return true; } return false; };
   /* Tap a pin on the plan, an issue or a summary row to jump to that pin's details. Detail pages come last, so
@@ -168,7 +169,8 @@ async function buildReport(progress) {
   let tl = doc.splitTextToSize(s.name || 'Untitled survey', CW - 36);
   if (tl.length > 1) { doc.setFontSize(19); tl = clip(s.name, CW - 36, 2); } // two lines: smaller and higher, clear of the meta row
   doc.text(tl, M + 18, y + (tl.length > 1 ? 47 : 52));
-  const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Pins', String(stops.length)]];
+  const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Pins', String(pins.length)]];
+  if (notes.length) meta.push(['Notes', String(notes.length)]);
   if (issues.length) meta.push(['Issues', String(issues.length)]);   // only when something is flagged; "Issues 0" reads oddly
   let mx = M + 18; doc.setFontSize(9);
   for (const [k, v] of meta) {
@@ -185,10 +187,10 @@ async function buildReport(progress) {
   const sheetName = id => (sheets.find(x => x.id === id) || {}).name || '';
   let plansDrawn = 0;
   for (const sh of sheets) {
-    const pins = stops.filter(p => p.sheetId === sh.id && p.x != null);
-    if (multi && !pins.length) continue;
+    const onSheet = stops.filter(p => p.sheetId === sh.id && p.x != null);
+    if (multi && !onSheet.length) continue;
     progress(multi ? `Adding ${sh.name}…` : 'Adding the plan…');
-    let img = null; try { img = await reportImage(sh.mapId, 3000, pinPainter(pins)); } catch (e) { console.warn('plan skipped', e); }
+    let img = null; try { img = await reportImage(sh.mapId, 3000, pinPainter(onSheet)); } catch (e) { console.warn('plan skipped', e); }
     if (img) {
       if (plansDrawn) { doc.addPage(); y = CT; }
       plansDrawn++;
@@ -200,10 +202,10 @@ async function buildReport(progress) {
       doc.addImage(img.data, 'JPEG', x, y, w, h, undefined, 'FAST');
       doc.setDrawColor(...DIV); doc.setLineWidth(0.75); doc.rect(x, y, w, h);
       { const k = w / img.w, r = Math.max(14, Math.max(img.w, img.h) * 0.016) * k, hr = Math.max(r * 1.25, 7);   // same pin size as pinPainter
-        for (const p of pins) { const px = x + p.x * w, py = y + p.y * h, cy = py - r * 1.4; jump(p.id, px - hr, cy - hr, hr * 2, py - cy + hr); } }
+        for (const p of onSheet) { const px = x + p.x * w, py = y + p.y * h, cy = py - r * 1.4; jump(p.id, px - hr, cy - hr, hr * 2, py - cy + hr); } }
       y += h + 12;
       font('italic'); doc.setFontSize(8.5); doc.setTextColor(...MID);
-      const cap = (multi ? `Pins on this sheet: ${pins.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each note and photo was taken. ') + (pins.some(p => p.issue) ? 'Red pins are issues. ' : '') + 'Tap a pin to go to its details.';
+      const cap = (multi ? `Pins on this sheet: ${onSheet.map(p => p.n).join(', ')}. ` : 'Numbered onSheet mark where each note and photo was taken. ') + (onSheet.some(p => p.issue) ? 'Red onSheet are issues. ' : '') + 'Tap a pin to go to its details.';
       doc.text(doc.splitTextToSize(cap, CW), M, y + 4);
       y += 18;
     }
@@ -222,16 +224,16 @@ async function buildReport(progress) {
       doc.setFontSize(10);
       let nl = p.note ? doc.splitTextToSize(p.note, CW - 44) : [];
       if (nl.length > 6) { nl = nl.slice(0, 6); nl[5] = nl[5].replace(/.{0,3}$/, '…'); }
-      const zl = doc.splitTextToSize(p.zone || 'No location named', CW - 44);
-      const dl = hasDims(p) ? doc.splitTextToSize(dimsText(p, true), CW - 44) : [];
+      const zl = doc.splitTextToSize(p.zone || (isNote(p) ? 'General note' : 'No location named'), CW - 44);
+      const dl = hasDims(p) && !isNote(p) ? doc.splitTextToSize(dimsText(p, true), CW - 44) : [];
       const h = 14 + zl.length * 13 + dl.length * 13 + nl.length * 13 + 14;
       ensure(Math.min(h, 120));
       const top = y;
       doc.setFillColor(...RED_SOFT); doc.rect(M, top, CW, h, 'F');
       doc.setFillColor(...RED); doc.rect(M, top, 3, h, 'F');
       doc.circle(M + 20, top + 17, 9, 'F');
-      font('bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
-      doc.text(String(p.n), M + 20, top + 20.2, { align: 'center' });
+      font('bold'); doc.setFontSize(isNote(p) ? 7.5 : 9); doc.setTextColor(255, 255, 255);
+      doc.text(stopTag(p, true), M + 20, top + (isNote(p) ? 19.7 : 20.2), { align: 'center' });
       doc.setFontSize(10.5); doc.setTextColor(...BLACK);
       y = top + 20;
       for (const l of zl) { doc.text(l, M + 38, y); y += 13; }
@@ -239,7 +241,7 @@ async function buildReport(progress) {
       if (dl.length) { doc.setTextColor(...MID); for (const l of dl) { doc.text(l, M + 38, y); y += 13; } doc.setTextColor(...BLACK); }
       for (const l of nl) { doc.text(l, M + 38, y); y += 13; }
       doc.setFontSize(8.5); doc.setTextColor(...MID);
-      const lead = `Pin ${p.n}${multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · details on page `;
+      const lead = `${stopTag(p)}${!isNote(p) && multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · details on page `;
       doc.text(lead, M + 38, y);
       jump(p.id, M, top, CW, h, { x: M + 38 + doc.getTextWidth(lead), y, size: 8.5, align: 'left' });
       y = Math.max(y, top + h) + 8;
@@ -248,8 +250,9 @@ async function buildReport(progress) {
   }
 
   // Summary table
+  if (pins.length) {
   sectionHead('Pin summary');
-  const anyDims = stops.some(hasDims);
+  const anyDims = pins.some(hasDims);
   const cols = [{ t: '#', w: 30 }, { t: 'Location', w: 0 }];
   if (multi) cols.push({ t: 'Sheet', w: 80 });
   if (anyDims) cols.push({ t: 'Room (W × D · Clg)', w: 104 });
@@ -263,7 +266,7 @@ async function buildReport(progress) {
     y += 22;
   };
   head();
-  stops.forEach((p, i) => {
+  pins.forEach((p, i) => {
     font('normal'); doc.setFontSize(9);
     const zl = doc.splitTextToSize(p.zone || '—', cols[1].w - 14).slice(0, 3);
     let nl = doc.splitTextToSize((p.note || '—').replace(/\s+/g, ' '), cols[cNote].w - 14);
@@ -293,17 +296,22 @@ async function buildReport(progress) {
     y += rh;
   });
   y += 24;
+  }
 
   // Stop details
   // Stops with photos always start on a fresh page, so a stop's title never sits apart from its photos
   const hasPhotos = p => (p.photos?.length || 0) > 0;
-  if (stops.length && hasPhotos(stops[0]) && y > CT) { doc.addPage(); y = CT; }
-  if (stops.length) ensure(30 + 80);                 // the heading never sits alone at the foot of a page
-  sectionHead('Pin details');
-  const detailsTop = { page: pageNo(), y };
-  let done = 0;
-  for (const p of stops) {
-    const atStart = pageNo() === detailsTop.page && y === detailsTop.y;   // right under the "Pin details" heading
+  let done = 0, detailsTop = null;
+  /* Pin details, then General notes: each section opens with a heading, and its first entry sits right under it. */
+  const section = (title, list) => {
+    if (!list.length) return;
+    if (hasPhotos(list[0]) && y > CT) { doc.addPage(); y = CT; }
+    ensure(30 + 80);                                 // the heading never sits alone at the foot of a page
+    sectionHead(title);
+    detailsTop = { page: pageNo(), y };
+  };
+  const detail = async p => {
+    const atStart = pageNo() === detailsTop.page && y === detailsTop.y;   // right under the section heading
     if (hasPhotos(p) && !atStart && y > CT) { doc.addPage(); y = CT; }
     const shp = p.x != null ? sheets.find(x => x.id === p.sheetId) : null;
     let snip = null;
@@ -313,7 +321,7 @@ async function buildReport(progress) {
     doc.setFillColor(...(p.issue ? RED_SOFT : LO)); doc.rect(M, y, CW, 28, 'F');
     doc.setDrawColor(...(p.issue ? RED : BLACK)); doc.setLineWidth(p.issue ? 2.5 : 1.5); doc.line(M, y, M + CW, y);
     font('bold'); doc.setFontSize(11.5); doc.setTextColor(...BLACK);
-    doc.text(doc.splitTextToSize(`Pin ${p.n} — ${p.zone || 'No location named'}`, p.issue ? CW - 180 : CW - 130)[0], M + 10, y + 18);
+    doc.text(doc.splitTextToSize(`${stopTag(p)} — ${p.zone || (isNote(p) ? 'General note' : 'No location named')}`, p.issue ? CW - 180 : CW - 130)[0], M + 10, y + 18);
     font('normal'); doc.setFontSize(8.5); doc.setTextColor(...MID);
     doc.text(fmtDate(p.createdAt), M + CW - 10, y + 18, { align: 'right' });
     if (p.issue) {
@@ -324,10 +332,10 @@ async function buildReport(progress) {
     }
     y += 38;
     const sub = [];
-    if (hasDims(p)) sub.push('Room: ' + dimsText(p, true));
+    if (hasDims(p) && !isNote(p)) sub.push('Room: ' + dimsText(p, true));
     if (p.gps) sub.push(`GPS ${p.gps.lat}, ${p.gps.lon} (±${p.gps.acc} m)`);
     if (multi && sheetName(p.sheetId)) sub.push('Sheet: ' + sheetName(p.sheetId));
-    if (sheets.length && p.x == null) sub.push('not pinned on plan');
+    if (sheets.length && p.x == null && !isNote(p)) sub.push('not pinned on plan');
     if (sub.length) { doc.text(sub.join('  ·  '), M, y); y += 16; } else y += 2;
     if (snip) {
       // Plan close-up on the left, notes beside it
@@ -366,7 +374,7 @@ async function buildReport(progress) {
       if (!im) return null;
       let w = colW, h = colW * im.h / im.w;
       if (h > colW * 1.3) { h = colW * 1.3; w = h * im.w / im.h; }
-      return { im, w, h, label: `${p.n}.${j + 1}`, name: photoName(p, ph[j]) };
+      return { im, w, h, label: `${stopTag(p, true)}.${j + 1}`, name: photoName(p, ph[j]) };
     };
     const CAP_H = 2 * 10.5;                        // a caption is at most 2 lines; the fit reserves that much per row
     const drawRow = (row, scale) => {
@@ -402,7 +410,11 @@ async function buildReport(progress) {
       }
     }
     y += 14;
-  }
+  };
+  section('Pin details', pins);
+  for (const p of pins) await detail(p);
+  section('General notes', notes);
+  for (const p of notes) await detail(p);
 
   if (snipSheet) snipSheet.im.src = ''; snipSheet = null;
   for (const j of jumps) {
