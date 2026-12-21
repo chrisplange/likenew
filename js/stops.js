@@ -1,5 +1,5 @@
 /* Pins (called stops in the code): creating them, the pin editor, saving edits, GPS, room dimensions. */
-import { $, appear, esc, fmtDate, storageMsg, toast, twoTap, uid, vanish } from './util.js';
+import { $, appear, esc, fmtDate, isNote, stopTag, storageMsg, toast, twoTap, uid, vanish } from './util.js';
 import { DIM_KEYS, dimsText, hasDims } from './dims.js';
 import { dropURL, hydrate, idb } from './db.js';
 import { S, sel, touch } from './state.js';
@@ -11,16 +11,18 @@ import { scheduleSync } from './sync.js';
 import { applyUpdate } from './shell.js';
 
 /* ---------------- stops ---------------- */
-async function createStop(x, y, kind) {
-  const n = S.stops.reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
+/* `general`: a general note (no spot on the plan, numbered apart from the pins). */
+async function createStop(x, y, kind, general = false) {
+  const n = S.stops.filter(p => isNote(p) === general).reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
   const st = { id: uid(), surveyId: S.cur.id, n, x, y, sheetId: x != null ? S.cur.sheetId : null, zone: '', note: '', photos: [], issue: false, createdAt: new Date().toISOString(), gps: null };
+  if (general) st.general = true;
   try { await idb.put('stops', st); } catch (e) { renderSurvey(); return toast(storageMsg(e)); }
   S.stops.push(st); await touch();
   if (kind && x != null) S.land = { id: st.id, kind };
   S.fresh = st.id;
   S.selId = st.id; renderSurvey(); openSheet();
   $('sZone').focus();
-  if (S.cur.gps === true && navigator.geolocation) {
+  if (S.cur.gps === true && !general && navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(async pos => {
       const cur = S.stops.find(p => p.id === st.id); if (!cur) return;
       cur.gps = { lat: +pos.coords.latitude.toFixed(6), lon: +pos.coords.longitude.toFixed(6), acc: Math.round(pos.coords.accuracy) };
@@ -81,11 +83,18 @@ function backToPlan() {
 }
 
 function renderGps(p) {
-  $('sGps').textContent = p.gps ? `GPS ${p.gps.lat}, ${p.gps.lon} (±${p.gps.acc} m)` : (S.cur.gps === true ? 'GPS: waiting for a fix (optional)' : '');
+  $('sGps').textContent = p.gps ? `GPS ${p.gps.lat}, ${p.gps.lon} (±${p.gps.acc} m)` : (S.cur.gps === true && !isNote(p) ? 'GPS: waiting for a fix (optional)' : '');
 }
 function renderSheet(full) {
   const p = sel(); if (!p) { $('sheet').hidden = true; document.body.classList.remove('editing'); return; }
-  $('sNum').textContent = 'Pin ' + p.n;
+  const gen = isNote(p);
+  $('sNum').textContent = stopTag(p);
+  $('sheet').setAttribute('aria-label', gen ? 'General note' : 'Pin details');
+  $('sZoneLbl').textContent = gen ? 'Title' : 'Location';
+  $('sZone').placeholder = gen ? 'e.g. Access and parking' : 'e.g. Main viewing deck';
+  $('sNote').placeholder = gen ? 'Anything that isn’t about one spot: access, weather, general condition…' : 'Conditions, power, mounting, sightlines…';
+  $('sIssue').setAttribute('aria-label', gen ? 'Flag this note as an issue' : 'Flag this pin as an issue');
+  if (full && !$('sDel').classList.contains('confirm')) $('sDel').textContent = gen ? 'Delete note' : 'Delete pin';
   $('sWhen').textContent = fmtDate(p.createdAt);
   if (full || document.activeElement !== $('sZone')) $('sZone').value = p.zone || '';
   if (full || document.activeElement !== $('sNote')) $('sNote').value = p.note || '';
@@ -96,22 +105,22 @@ function renderSheet(full) {
   $('sPhotos').innerHTML = ph.map((id, i) => { const n = photoMarks(p, id).length; return `<button data-i="${i}" aria-label="Open photo ${i + 1}${n ? `, ${n} mark${n === 1 ? '' : 's'}` : ''}"><img data-blob="${id}" alt="">${photoName(p, id) ? `<span class="cap">${esc(photoName(p, id))}</span>` : ''}${n ? `<span class="mk">↗${n > 1 ? n : ''}</span>` : ''}</button>`; }).join('');
   $('sPhotos').querySelectorAll('button').forEach(b => (b.onclick = () => openLightbox(+b.dataset.i)));
   hydrate($('sPhotos'));
-  const zones = [...new Set(S.stops.map(x => x.zone).filter(Boolean))].filter(z => z !== p.zone).slice(-6);
+  const zones = gen ? [] : [...new Set(S.stops.filter(x => !isNote(x)).map(x => x.zone).filter(Boolean))].filter(z => z !== p.zone).slice(-6);
   $('sChips').innerHTML = zones.map(z => `<button class="zchip" type="button">${esc(z)}</button>`).join('');
   $('sChips').querySelectorAll('.zchip').forEach((c, i) => (c.onclick = () => { $('sZone').value = zones[i]; setZone(zones[i]); }));
   renderGps(p);
   $('sIssue').checked = !!p.issue; $('sIssueBox').classList.toggle('on', !!p.issue);
-  $('sMove').hidden = !S.cur.mapId;
+  $('sMove').hidden = !S.cur.mapId || gen;
   const ro = !!S.cur.readonly;
   for (const id of ['sZone', 'sNote', 'sDimW', 'sDimD', 'sDimH']) $(id).readOnly = ro;
-  $('sDims').hidden = ro && !hasDims(p);
+  $('sDims').hidden = gen || (ro && !hasDims(p));
   $('sIssue').disabled = ro; $('sChips').hidden = ro;
   $('sMove').textContent = p.x == null ? 'Place on plan' : 'Move pin';
   if (full) { $('sStatus').textContent = ''; $('sStatus').className = 'status'; $('sSaved').textContent = ''; }
 }
 /* Collapsed row shows what's filled in, so the twirl never hides data. */
 function renderDimSum(p) { const t = hasDims(p) ? dimsText(p) : 'Optional'; const el = $('sDimSum'); el.textContent = t; el.classList.toggle('set', hasDims(p)); }
-function setZone(v) { const p = sel(); if (!p) return; p.zone = v; S.lastZone = v; schedule(p); renderStops(); }
+function setZone(v) { const p = sel(); if (!p) return; p.zone = v; if (!isNote(p)) S.lastZone = v; schedule(p); renderStops(); }
 
 function renderIssueCount() {
   const n = S.stops.filter(p => p.issue).length;
@@ -152,13 +161,13 @@ function start() {
     renderMap(); renderStops(); renderIssueCount();
   };
   $('sMove').onclick = startMove;
-  twoTap($('sDel'), 'Delete pin', 'Tap again to delete', async () => {
+  twoTap($('sDel'), () => isNote(sel()) ? 'Delete note' : 'Delete pin', 'Tap again to delete', async () => {
     const p = sel(); if (!p) return;
     try {
       for (const id of (p.photos || [])) { await idb.del('blobs', id); dropURL(id); }
       await idb.del('stops', p.id);
       S.stops = S.stops.filter(x => x.id !== p.id);
-      closeSheet(); await touch(); renderSurvey(); toast('Pin ' + p.n + ' deleted');
+      closeSheet(); await touch(); renderSurvey(); toast(stopTag(p) + ' deleted');
     } catch (e) { toast('Could not delete: ' + (e.message || e)); }
   });
 }

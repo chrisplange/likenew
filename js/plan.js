@@ -1,5 +1,5 @@
 /* Placing pins on the plan (tap, press and hold, drag), Move pin, and the pin list. */
-import { $, esc, fmtDate, toast } from './util.js';
+import { $, esc, fmtDate, isNote, toast } from './util.js';
 import { dimsText, hasDims } from './dims.js';
 import { hydrate } from './db.js';
 import { S, sel, touch } from './state.js';
@@ -54,7 +54,7 @@ function liftPin() {
     g.gx = r.left + r.width / 2 - g.x0; g.gy = r.bottom - g.y0;
     g.el.classList.add('lifted');
   } else {
-    const n = S.moving ? (movingStop() || {}).n : S.stops.reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
+    const n = S.moving ? (movingStop() || {}).n : S.stops.filter(p => !isNote(p)).reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
     g.el = document.createElement('div'); g.el.className = 'pin ghost'; g.el.innerHTML = `<span>${n || ''}</span><i></i>`;
     inner.appendChild(g.el);
   }
@@ -141,24 +141,37 @@ async function finishMove(x, y, kind = 'drop') {
 }
 function cancelMove() { S.moving = null; renderSurvey(); }
 
+function stopRow(p) {
+  const ph = p.photos || [], gen = isNote(p);
+  return `<button class="stop${gen ? ' gen' : ''}${p.issue ? ' issue' : ''}${p.id === S.selId ? ' sel' : ''}${p.id === S.fresh ? ' fresh' : ''}" data-id="${p.id}"><span class="num">${gen ? 'N' + p.n : p.n}</span><span class="body">
+      <span class="zone ${p.zone ? '' : 'none'}">${esc(p.zone || (gen ? 'Untitled note' : 'No location named'))}${p.issue ? '<span class="tag issue">Issue</span>' : ''}</span>
+      ${hasDims(p) && !gen ? `<span class="dim">${esc(dimsText(p))}</span>` : ''}
+      ${p.note ? `<span class="note">${esc(p.note)}</span>` : ''}
+      ${ph.length ? `<span class="thumbs">${ph.slice(0, 8).map(id => `<img data-blob="${id}" alt="">`).join('')}</span>` : ''}
+      <span class="sf"><span>${esc(fmtDate(p.createdAt))}</span><span>${ph.length} photo${ph.length === 1 ? '' : 's'}</span>${!gen && p.x == null && S.cur.mapId ? '<span>not on the plan</span>' : ''}${!gen && S.cur.sheets.length > 1 && sheetById(p.sheetId) ? `<span>${esc(sheetById(p.sheetId).name)}</span>` : ''}</span>
+    </span></button>`;
+}
+/* The pin list, and under it the general notes (observations that don't belong to one spot). */
 function renderStops() {
-  const L = $('stopList');
-  if (!S.stops.length) {
+  renderPins(); renderNotes();
+  S.fresh = null;                                      // the new row animates once, not on every re-render
+}
+function renderNotes() {
+  const L = $('noteList'), notes = S.stops.filter(isNote);
+  $('noteHead').hidden = !notes.length && !!S.cur.readonly;
+  L.innerHTML = notes.length ? notes.map(stopRow).join('') : S.cur.readonly ? ''
+    : `<div class="listempty">For anything that isn’t about one spot, such as access, parking or the general state of the site. Tap <b>+ General note</b>.</div>`;
+  L.querySelectorAll('.stop').forEach(b => (b.onclick = () => openStop(b.dataset.id)));
+  hydrate(L);
+}
+function renderPins() {
+  const L = $('stopList'), pins = S.stops.filter(p => !isNote(p));
+  if (!pins.length) {
     L.innerHTML = `<div class="listempty">No pins yet. ${S.cur.mapId ? 'Tap <b>Drop pin</b>, then tap your spot on the plan.' : (S.cur.noMap ? 'Tap <b>New pin</b> each time you reach a new location.' : 'Load the plan above, or walk without one.')}</div>`;
     return;
   }
-  L.innerHTML = S.stops.map(p => {
-    const ph = p.photos || [];
-    return `<button class="stop${p.issue ? ' issue' : ''}${p.id === S.selId ? ' sel' : ''}${p.id === S.fresh ? ' fresh' : ''}" data-id="${p.id}"><span class="num">${p.n}</span><span class="body">
-      <span class="zone ${p.zone ? '' : 'none'}">${esc(p.zone || 'No location named')}${p.issue ? '<span class="tag issue">Issue</span>' : ''}</span>
-      ${hasDims(p) ? `<span class="dim">${esc(dimsText(p))}</span>` : ''}
-      ${p.note ? `<span class="note">${esc(p.note)}</span>` : ''}
-      ${ph.length ? `<span class="thumbs">${ph.slice(0, 8).map(id => `<img data-blob="${id}" alt="">`).join('')}</span>` : ''}
-      <span class="sf"><span>${esc(fmtDate(p.createdAt))}</span><span>${ph.length} photo${ph.length === 1 ? '' : 's'}</span>${p.x == null && S.cur.mapId ? '<span>not on the plan</span>' : ''}${S.cur.sheets.length > 1 && sheetById(p.sheetId) ? `<span>${esc(sheetById(p.sheetId).name)}</span>` : ''}</span>
-    </span></button>`;
-  }).join('');
+  L.innerHTML = pins.map(stopRow).join('');
   L.querySelectorAll('.stop').forEach(b => (b.onclick = () => openStop(b.dataset.id)));
-  S.fresh = null;                                      // the new row animates once, not on every re-render
   hydrate(L);
 }
 
@@ -170,6 +183,12 @@ function start() {
       S.armed = !S.armed; renderSurvey();
       if (S.armed) backToPlan();
     } else { $('addBtn').disabled = true; createStop(null, null).finally(() => { $('addBtn').disabled = false; }); }
+  };
+  $('addNoteBtn').onclick = () => {
+    if (!S.cur || S.cur.readonly) return;
+    if (S.moving) cancelMove();
+    if (S.armed) S.armed = false;
+    $('addNoteBtn').disabled = true; createStop(null, null, null, true).finally(() => { $('addNoteBtn').disabled = false; });
   };
 }
 

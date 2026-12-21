@@ -24,7 +24,7 @@ async function renderList() {
     L.innerHTML = S.surveys.map(s => {
       const st = allStops.filter(p => p.surveyId === s.id);
       const ph = st.reduce((a, p) => a + (p.photos?.length || 0), 0);
-      const iss = st.filter(p => p.issue).length;
+      const iss = st.filter(p => p.issue).length, nn = st.filter(p => p.general).length, np = st.length - nn;
       const badges = [];
       if (sync && isDirty(s)) badges.push('<span class="badge wait">Waiting to sync</span>');
       if (s.public) badges.push('<span class="badge pub">Public</span>');
@@ -32,7 +32,7 @@ async function renderList() {
       return `<button class="scard" data-id="${s.id}" data-stops="${st.length}">
         <span class="sname">${esc(s.name || 'Untitled survey')}</span>
         <span class="smeta">${esc(fmtDate(s.createdAt, false))}${s.surveyor ? ' · ' + esc(s.surveyor) : ''}</span>
-        <span class="scount"><b>${st.length}</b> pin${st.length === 1 ? '' : 's'} · <b>${ph}</b> photo${ph === 1 ? '' : 's'}${iss ? ` · <b style="color:var(--issue)">${iss}</b> issue${iss === 1 ? '' : 's'}` : ''}${s.mapId ? '' : ' · no plan'}</span>
+        <span class="scount"><b>${np}</b> pin${np === 1 ? '' : 's'}${nn ? ` · <b>${nn}</b> note${nn === 1 ? '' : 's'}` : ''} · <b>${ph}</b> photo${ph === 1 ? '' : 's'}${iss ? ` · <b style="color:var(--issue)">${iss}</b> issue${iss === 1 ? '' : 's'}` : ''}${s.mapId ? '' : ' · no plan'}</span>
         ${badges.length ? `<span class="badges">${badges.join('')}</span>` : ''}</button>`;
     }).join('');
     L.querySelectorAll('.scard').forEach(b => (b.onclick = () => { if (cardHeld()) return; if (CM.card) return closeCardMenu(); openSurvey(b.dataset.id); }));

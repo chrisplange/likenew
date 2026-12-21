@@ -1,5 +1,5 @@
 /* Photos on a pin: adding, the photo viewer, photo names and markup (arrows and text). */
-import { $, appear, ls, shrink, storageMsg, toast, twoTap, vanish } from './util.js';
+import { $, appear, ls, shrink, stopTag, storageMsg, toast, twoTap, vanish } from './util.js';
 import { blobURL, dropURL, idb, putBlob } from './db.js';
 import { S, sel, whileBusy } from './state.js';
 import { renderSurvey } from './sheets.js';
@@ -46,7 +46,7 @@ function openLightbox(i) {
   $('lbMarks').innerHTML = '';
   appear($('lb'));
   blobURL(p.photos[i]).then(u => { if (lbIdx === i && sel() === p) $('lbImg').src = u; });
-  $('lbCap').textContent = `Pin ${p.n} · ${i + 1} of ${p.photos.length}`;
+  $('lbCap').textContent = `${stopTag(p)} · ${i + 1} of ${p.photos.length}`;
   renderMarks();
   $('lbName').value = photoName(p, p.photos[i]);
 }
@@ -434,7 +434,123 @@ function lbZoomTo(s, fx, fy) { // fx, fy: point relative to the viewer centre
 }
 
 /* Start-up wiring (event handlers and the like): main.js calls this once every module has loaded. */
+/* ---- Reordering photos in the pin editor: hold a photo (touch) or drag it (mouse) to a new place.
+   The finger has to stay still for a moment first, so a quick swipe still scrolls the editor and a tap still opens the
+   photo. The other photos slide out of the way as it moves; letting go keeps the new order, which the report follows.
+   From the keyboard, Alt (Option) + arrow keys move the focused photo. ---- */
+const PS_HOLD = 380, PS_SLOP = 8;
+const PS = { st: null, until: 0 };
+const photoSorted = () => Date.now() < PS.until;
+function attachPhotoSort() {
+  const C = $('sPhotos');
+  const editable = () => { const p = sel(); return !!p && !(S.cur && S.cur.readonly) && (p.photos || []).length > 1; };
+  C.addEventListener('contextmenu', e => { if (e.target.closest('button')) e.preventDefault(); }); // Android long-press menu
+  C.addEventListener('dragstart', e => e.preventDefault());
+  C.addEventListener('pointerdown', e => {
+    PS.until = 0;                                                 // a new press: its click is a real tap
+    const b = e.target.closest('button'); if (!b || PS.st || !e.isPrimary || !editable()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    PS.st = { id: e.pointerId, mouse: e.pointerType === 'mouse', x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY, b, on: false, tx: 0, ty: 0 };
+    if (!PS.st.mouse) PS.st.t = setTimeout(liftPhoto, PS_HOLD);
+  });
+  C.addEventListener('touchmove', e => { if (PS.st && PS.st.on && e.cancelable) e.preventDefault(); }, { passive: false });
+  C.addEventListener('click', e => { if (photoSorted()) { e.preventDefault(); e.stopPropagation(); } }, true); // the release is not a tap
+  window.addEventListener('pointermove', e => {
+    const g = PS.st; if (!g || e.pointerId !== g.id) return;
+    g.cx = e.clientX; g.cy = e.clientY;
+    if (!g.on) { if (Math.hypot(g.cx - g.x0, g.cy - g.y0) > PS_SLOP) { if (g.mouse) liftPhoto(); else endPhotoSort(false); } return; }
+    trackPhoto(g);
+  });
+  window.addEventListener('pointerup', e => { if (PS.st && e.pointerId === PS.st.id) endPhotoSort(true); });
+  window.addEventListener('pointercancel', e => { if (PS.st && e.pointerId === PS.st.id) endPhotoSort(false); });
+  window.addEventListener('blur', () => endPhotoSort(false));
+  C.addEventListener('keydown', e => {
+    const b = e.target.closest('button'); if (!b || !e.altKey || !editable()) return;
+    const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (!d) return;
+    e.preventDefault();
+    const kids = [...C.children], i = kids.indexOf(b), j = i + d;
+    if (j < 0 || j >= kids.length) return;
+    kids.forEach(k => k.classList.add('still'));
+    slide(C, () => C.insertBefore(b, d < 0 ? kids[j] : kids[j].nextSibling));
+    b.focus(); commitPhotoOrder();
+  });
+}
+/* Move DOM nodes with `change`, then let the photos that moved glide from their old place to the new one. */
+function slide(C, change) {
+  const kids = [...C.children].filter(k => !k.classList.contains('lifted'));
+  const before = new Map(kids.map(k => [k, k.getBoundingClientRect()]));
+  change();
+  for (const k of kids) {
+    const a = before.get(k), r = k.getBoundingClientRect(), dx = a.left - r.left, dy = a.top - r.top;
+    if (!dx && !dy) continue;
+    k.style.transition = 'none'; k.style.transform = `translate(${dx}px,${dy}px)`;
+    k.getBoundingClientRect();                                    // apply the old spot before easing out of it
+    k.style.transition = ''; k.style.transform = '';
+  }
+}
+function liftPhoto() {
+  const g = PS.st; if (!g || g.on) return;
+  clearTimeout(g.t);
+  if (!g.b.isConnected) return endPhotoSort(false);
+  g.on = true;
+  if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {}
+  const C = $('sPhotos'), r = g.b.getBoundingClientRect();
+  g.order = [...C.children];
+  g.gx = g.x0 - (r.left + r.width / 2); g.gy = g.y0 - (r.top + r.height / 2);
+  for (const k of C.children) k.classList.add('still');          // moving a photo in the page must not replay its pop-in
+  C.classList.add('sorting'); g.b.classList.add('lifted');
+  trackPhoto(g);
+}
+/* Keep the lifted photo under the finger; once it's over another photo, take that photo's place. */
+function trackPhoto(g) {
+  const C = $('sPhotos');
+  if (!g.b.isConnected) return endPhotoSort(false);
+  const place = () => {
+    const r = g.b.getBoundingClientRect(), hx = r.left + r.width / 2 - g.tx, hy = r.top + r.height / 2 - g.ty;   // its slot's centre
+    g.tx = g.cx - g.gx - hx; g.ty = g.cy - g.gy - hy;
+    g.b.style.transform = `translate(${g.tx}px,${g.ty}px) scale(1.06)`;
+  };
+  /* Hit-test each photo's resting slot, not where it is mid-slide, or two photos could keep swapping back and forth. */
+  const cr = C.getBoundingClientRect(), ox = cr.left + C.clientLeft, oy = cr.top + C.clientTop;
+  const over = [...C.children].find(k => {
+    if (k === g.b) return false;
+    const x = ox + k.offsetLeft, y = oy + k.offsetTop;
+    return g.cx >= x && g.cx <= x + k.offsetWidth && g.cy >= y && g.cy <= y + k.offsetHeight;
+  });
+  if (over) {
+    const kids = [...C.children], from = kids.indexOf(g.b), to = kids.indexOf(over);
+    slide(C, () => C.insertBefore(g.b, from < to ? over.nextSibling : over));
+  }
+  place();
+}
+function endPhotoSort(keep) {
+  const g = PS.st; PS.st = null; if (!g) return;
+  clearTimeout(g.t); if (!g.on) return;
+  PS.until = Date.now() + 400;                                    // swallow the click that follows the release
+  const C = $('sPhotos');
+  if (!keep && g.order && g.b.isConnected) slide(C, () => g.order.forEach(k => C.appendChild(k)));
+  g.b.classList.remove('lifted'); C.classList.remove('sorting');
+  /* Glide from under the finger into its slot */
+  const r = g.b.getBoundingClientRect();
+  g.b.style.transform = ''; const r2 = g.b.getBoundingClientRect();
+  g.b.style.transition = 'none'; g.b.style.transform = `translate(${r.left - r2.left + (r.width - r2.width) / 2}px,${r.top - r2.top + (r.height - r2.height) / 2}px)`;
+  g.b.getBoundingClientRect(); g.b.style.transition = ''; g.b.style.transform = '';
+  if (g.b.isConnected) commitPhotoOrder();
+}
+/* Save the order the photos now have on screen. Names, arrows and labels belong to each photo, so they go with it. */
+function commitPhotoOrder() {
+  const p = sel(), C = $('sPhotos'); if (!p) return;
+  const old = p.photos || [], kids = [...C.children];
+  const order = kids.map(k => old[+k.dataset.i]);
+  if (order.length !== old.length || order.some(id => !id) || new Set(order).size !== old.length) { renderSheet(true); return; } // out of step: redraw from the data
+  if (order.every((id, i) => id === old[i])) return;
+  p.photos = order;
+  kids.forEach((k, i) => { k.dataset.i = String(i); k.setAttribute('aria-label', k.getAttribute('aria-label').replace(/^Open photo \d+/, 'Open photo ' + (i + 1))); });
+  saveStopQ(p); renderStops();
+}
+
 function start() {
+  attachPhotoSort();
   $('sCam').onclick = () => $('camFile').click();
   $('sLib').onclick = () => $('libFile').click();
   /* After taking a photo, open it straight away with the name box ready */

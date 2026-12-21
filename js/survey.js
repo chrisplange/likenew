@@ -12,7 +12,7 @@ async function openSurvey(id) {
   if (!S.cur) { toast('That survey could not be found'); return showList(); }
   S.stops = (await idb.byIndex('stops', 'surveyId', id)).sort((a, b) => a.n - b.n);
   S.selId = null; S.armed = false; S.moving = null; S.zoom = 1;
-  const z = [...S.stops].reverse().find(p => p.zone); S.lastZone = z ? z.zone : '';
+  const z = [...S.stops].reverse().find(p => p.zone && !p.general); S.lastZone = z ? z.zone : '';
   if (!S.cur.readonly) migrateSheets(); else syncSheet();
   const ro = !!S.cur.readonly;
   document.body.classList.toggle('ro', ro);
