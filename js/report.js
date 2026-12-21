@@ -181,131 +181,19 @@ async function buildReport(progress) {
   }
   y += 108 + 20;
 
-  // Plan sheets with pins
   const sheets = (s.sheets || []).filter(sh => sh.mapId);
   const multi = sheets.length > 1;
   const sheetName = id => (sheets.find(x => x.id === id) || {}).name || '';
-  let plansDrawn = 0;
-  for (const sh of sheets) {
-    const onSheet = stops.filter(p => p.sheetId === sh.id && p.x != null);
-    if (multi && !onSheet.length) continue;
-    progress(multi ? `Adding ${sh.name}…` : 'Adding the plan…');
-    let img = null; try { img = await reportImage(sh.mapId, 3000, pinPainter(onSheet)); } catch (e) { console.warn('plan skipped', e); }
-    if (img) {
-      if (plansDrawn) { doc.addPage(); y = CT; }
-      plansDrawn++;
-      sectionHead(multi ? `Site plan — ${sh.name}` : 'Site plan');
-      let w = CW, h = CW * img.h / img.w;
-      const maxH = BOTTOM - y - 18;
-      if (h > maxH) { h = maxH; w = h * img.w / img.h; }
-      const x = M + (CW - w) / 2;
-      doc.addImage(img.data, 'JPEG', x, y, w, h, undefined, 'FAST');
-      doc.setDrawColor(...DIV); doc.setLineWidth(0.75); doc.rect(x, y, w, h);
-      { const k = w / img.w, r = Math.max(14, Math.max(img.w, img.h) * 0.016) * k, hr = Math.max(r * 1.25, 7);   // same pin size as pinPainter
-        for (const p of onSheet) { const px = x + p.x * w, py = y + p.y * h, cy = py - r * 1.4; jump(p.id, px - hr, cy - hr, hr * 2, py - cy + hr); } }
-      y += h + 12;
-      font('italic'); doc.setFontSize(8.5); doc.setTextColor(...MID);
-      const cap = (multi ? `Pins on this sheet: ${onSheet.map(p => p.n).join(', ')}. ` : 'Numbered onSheet mark where each note and photo was taken. ') + (onSheet.some(p => p.issue) ? 'Red onSheet are issues. ' : '') + 'Tap a pin to go to its details.';
-      doc.text(doc.splitTextToSize(cap, CW), M, y + 4);
-      y += 18;
-    }
-  }
-
-  if (plansDrawn) { doc.addPage(); y = CT; }
-
-  // Issues
-  if (issues.length) {
-    ensure(40);
-    font('bold'); doc.setFontSize(12); doc.setTextColor(...RED);
-    doc.text(`Issues (${issues.length})`, M, y + 12);
-    doc.setDrawColor(...RED); doc.setLineWidth(3); doc.line(M, y + 18, M + CW, y + 18);
-    y += 30;
-    for (const p of issues) {
-      doc.setFontSize(10);
-      let nl = p.note ? doc.splitTextToSize(p.note, CW - 44) : [];
-      if (nl.length > 6) { nl = nl.slice(0, 6); nl[5] = nl[5].replace(/.{0,3}$/, '…'); }
-      const zl = doc.splitTextToSize(p.zone || (isNote(p) ? 'General note' : 'No location named'), CW - 44);
-      const dl = hasDims(p) && !isNote(p) ? doc.splitTextToSize(dimsText(p, true), CW - 44) : [];
-      const h = 14 + zl.length * 13 + dl.length * 13 + nl.length * 13 + 14;
-      ensure(Math.min(h, 120));
-      const top = y;
-      doc.setFillColor(...RED_SOFT); doc.rect(M, top, CW, h, 'F');
-      doc.setFillColor(...RED); doc.rect(M, top, 3, h, 'F');
-      doc.circle(M + 20, top + 17, 9, 'F');
-      font('bold'); doc.setFontSize(isNote(p) ? 7.5 : 9); doc.setTextColor(255, 255, 255);
-      doc.text(stopTag(p, true), M + 20, top + (isNote(p) ? 19.7 : 20.2), { align: 'center' });
-      doc.setFontSize(10.5); doc.setTextColor(...BLACK);
-      y = top + 20;
-      for (const l of zl) { doc.text(l, M + 38, y); y += 13; }
-      font('normal'); doc.setFontSize(10);
-      if (dl.length) { doc.setTextColor(...MID); for (const l of dl) { doc.text(l, M + 38, y); y += 13; } doc.setTextColor(...BLACK); }
-      for (const l of nl) { doc.text(l, M + 38, y); y += 13; }
-      doc.setFontSize(8.5); doc.setTextColor(...MID);
-      const lead = `${stopTag(p)}${!isNote(p) && multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · details on page `;
-      doc.text(lead, M + 38, y);
-      jump(p.id, M, top, CW, h, { x: M + 38 + doc.getTextWidth(lead), y, size: 8.5, align: 'left' });
-      y = Math.max(y, top + h) + 8;
-    }
-    y += 16;
-  }
-
-  // Summary table
-  if (pins.length) {
-  sectionHead('Pin summary');
-  const anyDims = pins.some(hasDims);
-  const cols = [{ t: '#', w: 30 }, { t: 'Location', w: 0 }];
-  if (multi) cols.push({ t: 'Sheet', w: 80 });
-  if (anyDims) cols.push({ t: 'Room (W × D · Clg)', w: 104 });
-  cols.push({ t: 'Notes', w: 0 }, { t: 'Page', w: 42 });
-  { const free = CW - cols.reduce((a, c) => a + c.w, 0); cols[1].w = Math.round(free * 0.38); cols[cols.length - 2].w = free - cols[1].w; }
-  const cNote = cols.length - 2, cSheet = multi ? 2 : -1, cDim = anyDims ? (multi ? 3 : 2) : -1;
-  const head = () => {
-    doc.setFillColor(...BLACK); doc.rect(M, y, CW, 22, 'F');
-    font('bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
-    let cx = M; for (const c of cols) { doc.text(c.t, cx + 7, y + 14.5); cx += c.w; }
-    y += 22;
-  };
-  head();
-  pins.forEach((p, i) => {
-    font('normal'); doc.setFontSize(9);
-    const zl = doc.splitTextToSize(p.zone || '—', cols[1].w - 14).slice(0, 3);
-    let nl = doc.splitTextToSize((p.note || '—').replace(/\s+/g, ' '), cols[cNote].w - 14);
-    if (nl.length > 3) { nl = nl.slice(0, 3); nl[2] = nl[2].replace(/.{0,3}$/, '…'); }
-    const shl = multi ? doc.splitTextToSize(sheetName(p.sheetId) || '—', cols[cSheet].w - 14).slice(0, 3) : [];
-    let dml = [];
-    if (anyDims) {
-      const d = p.dims || {}, t = [];
-      if (d.w || d.d) t.push([d.w, d.d].map(v => v ? dimVal(v) : '–').join(' × '));
-      if (d.h) t.push('Clg ' + dimVal(d.h));
-      dml = t.length ? t.flatMap(x => doc.splitTextToSize(x, cols[cDim].w - 14)).slice(0, 3) : ['—'];
-    }
-    const rh = Math.max(zl.length, nl.length, shl.length, dml.length) * 11.5 + 11;
-    if (ensure(rh)) head();
-    if (p.issue) { doc.setFillColor(...RED_SOFT); doc.rect(M, y, CW, rh, 'F'); doc.setFillColor(...RED); doc.rect(M, y, 3, rh, 'F'); }
-    else if (i % 2 === 0) { doc.setFillColor(...LO); doc.rect(M, y, CW, rh, 'F'); }
-    doc.setDrawColor(...DIV); doc.setLineWidth(0.5); doc.line(M, y + rh, M + CW, y + rh);
-    doc.setTextColor(...BLACK);
-    let cx = M;
-    font('bold'); if (p.issue) doc.setTextColor(...RED); doc.text(String(p.n), cx + 7, y + 15); cx += cols[0].w;
-    doc.text(zl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); doc.setTextColor(...BLACK); cx += cols[1].w;
-    font('normal');
-    if (multi) { doc.text(shl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cSheet].w; }
-    if (anyDims) { doc.text(dml, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cDim].w; }
-    doc.text(nl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cNote].w;
-    jump(p.id, M, y, CW, rh, { x: cx + cols[cols.length - 1].w - 8, y: y + 15, size: 9, align: 'right' });   // page number filled in at the end
-    y += rh;
-  });
-  y += 24;
-  }
 
   // Stop details
   // Stops with photos always start on a fresh page, so a stop's title never sits apart from its photos
   const hasPhotos = p => (p.photos?.length || 0) > 0;
   let done = 0, detailsTop = null;
-  /* Pin details, then General notes: each section opens with a heading, and its first entry sits right under it. */
-  const section = (title, list) => {
+  /* General notes (at the top, under the title) and Pin details: each section opens with a heading, and its first entry
+     sits right under it. Pin details start a fresh page when the first pin has photos; the notes stay under the title. */
+  const section = (title, list, top = false) => {
     if (!list.length) return;
-    if (hasPhotos(list[0]) && y > CT) { doc.addPage(); y = CT; }
+    if (!top && hasPhotos(list[0]) && y > CT) { doc.addPage(); y = CT; }
     ensure(30 + 80);                                 // the heading never sits alone at the foot of a page
     sectionHead(title);
     detailsTop = { page: pageNo(), y };
@@ -402,10 +290,129 @@ async function buildReport(progress) {
     }
     y += 14;
   };
+  // General notes: what applies to the whole site comes first
+  section('General notes', notes, true);
+  for (const p of notes) await detail(p);
+  /* The plan follows on the same page if there's room for it at a useful size, else on the next page */
+  if (notes.length && sheets.length && BOTTOM - y < (BOTTOM - CT) * 0.6) { doc.addPage(); y = CT; }
+  else if (notes.length) y += 6;
+
+  // Plan sheets with pins
+  let plansDrawn = 0;
+  for (const sh of sheets) {
+    const onSheet = stops.filter(p => p.sheetId === sh.id && p.x != null);
+    if (multi && !onSheet.length) continue;
+    progress(multi ? `Adding ${sh.name}…` : 'Adding the plan…');
+    let img = null; try { img = await reportImage(sh.mapId, 3000, pinPainter(onSheet)); } catch (e) { console.warn('plan skipped', e); }
+    if (img) {
+      if (plansDrawn) { doc.addPage(); y = CT; }
+      plansDrawn++;
+      sectionHead(multi ? `Site plan — ${sh.name}` : 'Site plan');
+      let w = CW, h = CW * img.h / img.w;
+      const maxH = BOTTOM - y - 18;
+      if (h > maxH) { h = maxH; w = h * img.w / img.h; }
+      const x = M + (CW - w) / 2;
+      doc.addImage(img.data, 'JPEG', x, y, w, h, undefined, 'FAST');
+      doc.setDrawColor(...DIV); doc.setLineWidth(0.75); doc.rect(x, y, w, h);
+      { const k = w / img.w, r = Math.max(14, Math.max(img.w, img.h) * 0.016) * k, hr = Math.max(r * 1.25, 7);   // same pin size as pinPainter
+        for (const p of onSheet) { const px = x + p.x * w, py = y + p.y * h, cy = py - r * 1.4; jump(p.id, px - hr, cy - hr, hr * 2, py - cy + hr); } }
+      y += h + 12;
+      font('italic'); doc.setFontSize(8.5); doc.setTextColor(...MID);
+      const cap = (multi ? `Pins on this sheet: ${onSheet.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each note and photo was taken. ') + (onSheet.some(p => p.issue) ? 'Red pins are issues. ' : '') + 'Tap a pin to go to its details.';
+      doc.text(doc.splitTextToSize(cap, CW), M, y + 4);
+      y += 18;
+    }
+  }
+
+  if (plansDrawn) { doc.addPage(); y = CT; }
+
+  // Issues
+  if (issues.length) {
+    ensure(40);
+    font('bold'); doc.setFontSize(12); doc.setTextColor(...RED);
+    doc.text(`Issues (${issues.length})`, M, y + 12);
+    doc.setDrawColor(...RED); doc.setLineWidth(3); doc.line(M, y + 18, M + CW, y + 18);
+    y += 30;
+    for (const p of issues) {
+      doc.setFontSize(10);
+      let nl = p.note ? doc.splitTextToSize(p.note, CW - 44) : [];
+      if (nl.length > 6) { nl = nl.slice(0, 6); nl[5] = nl[5].replace(/.{0,3}$/, '…'); }
+      const zl = doc.splitTextToSize(p.zone || (isNote(p) ? 'General note' : 'No location named'), CW - 44);
+      const dl = hasDims(p) && !isNote(p) ? doc.splitTextToSize(dimsText(p, true), CW - 44) : [];
+      const h = 14 + zl.length * 13 + dl.length * 13 + nl.length * 13 + 14;
+      ensure(Math.min(h, 120));
+      const top = y;
+      doc.setFillColor(...RED_SOFT); doc.rect(M, top, CW, h, 'F');
+      doc.setFillColor(...RED); doc.rect(M, top, 3, h, 'F');
+      doc.circle(M + 20, top + 17, 9, 'F');
+      font('bold'); doc.setFontSize(isNote(p) ? 7.5 : 9); doc.setTextColor(255, 255, 255);
+      doc.text(stopTag(p, true), M + 20, top + (isNote(p) ? 19.7 : 20.2), { align: 'center' });
+      doc.setFontSize(10.5); doc.setTextColor(...BLACK);
+      y = top + 20;
+      for (const l of zl) { doc.text(l, M + 38, y); y += 13; }
+      font('normal'); doc.setFontSize(10);
+      if (dl.length) { doc.setTextColor(...MID); for (const l of dl) { doc.text(l, M + 38, y); y += 13; } doc.setTextColor(...BLACK); }
+      for (const l of nl) { doc.text(l, M + 38, y); y += 13; }
+      doc.setFontSize(8.5); doc.setTextColor(...MID);
+      const lead = `${stopTag(p)}${!isNote(p) && multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · details on page `;
+      doc.text(lead, M + 38, y);
+      jump(p.id, M, top, CW, h, { x: M + 38 + doc.getTextWidth(lead), y, size: 8.5, align: 'left' });
+      y = Math.max(y, top + h) + 8;
+    }
+    y += 16;
+  }
+
+  // Summary table
+  if (pins.length) {
+  sectionHead('Pin summary');
+  const anyDims = pins.some(hasDims);
+  const cols = [{ t: '#', w: 30 }, { t: 'Location', w: 0 }];
+  if (multi) cols.push({ t: 'Sheet', w: 80 });
+  if (anyDims) cols.push({ t: 'Room (W × D · Clg)', w: 104 });
+  cols.push({ t: 'Notes', w: 0 }, { t: 'Page', w: 42 });
+  { const free = CW - cols.reduce((a, c) => a + c.w, 0); cols[1].w = Math.round(free * 0.38); cols[cols.length - 2].w = free - cols[1].w; }
+  const cNote = cols.length - 2, cSheet = multi ? 2 : -1, cDim = anyDims ? (multi ? 3 : 2) : -1;
+  const head = () => {
+    doc.setFillColor(...BLACK); doc.rect(M, y, CW, 22, 'F');
+    font('bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
+    let cx = M; for (const c of cols) { doc.text(c.t, cx + 7, y + 14.5); cx += c.w; }
+    y += 22;
+  };
+  head();
+  pins.forEach((p, i) => {
+    font('normal'); doc.setFontSize(9);
+    const zl = doc.splitTextToSize(p.zone || '—', cols[1].w - 14).slice(0, 3);
+    let nl = doc.splitTextToSize((p.note || '—').replace(/\s+/g, ' '), cols[cNote].w - 14);
+    if (nl.length > 3) { nl = nl.slice(0, 3); nl[2] = nl[2].replace(/.{0,3}$/, '…'); }
+    const shl = multi ? doc.splitTextToSize(sheetName(p.sheetId) || '—', cols[cSheet].w - 14).slice(0, 3) : [];
+    let dml = [];
+    if (anyDims) {
+      const d = p.dims || {}, t = [];
+      if (d.w || d.d) t.push([d.w, d.d].map(v => v ? dimVal(v) : '–').join(' × '));
+      if (d.h) t.push('Clg ' + dimVal(d.h));
+      dml = t.length ? t.flatMap(x => doc.splitTextToSize(x, cols[cDim].w - 14)).slice(0, 3) : ['—'];
+    }
+    const rh = Math.max(zl.length, nl.length, shl.length, dml.length) * 11.5 + 11;
+    if (ensure(rh)) head();
+    if (p.issue) { doc.setFillColor(...RED_SOFT); doc.rect(M, y, CW, rh, 'F'); doc.setFillColor(...RED); doc.rect(M, y, 3, rh, 'F'); }
+    else if (i % 2 === 0) { doc.setFillColor(...LO); doc.rect(M, y, CW, rh, 'F'); }
+    doc.setDrawColor(...DIV); doc.setLineWidth(0.5); doc.line(M, y + rh, M + CW, y + rh);
+    doc.setTextColor(...BLACK);
+    let cx = M;
+    font('bold'); if (p.issue) doc.setTextColor(...RED); doc.text(String(p.n), cx + 7, y + 15); cx += cols[0].w;
+    doc.text(zl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); doc.setTextColor(...BLACK); cx += cols[1].w;
+    font('normal');
+    if (multi) { doc.text(shl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cSheet].w; }
+    if (anyDims) { doc.text(dml, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cDim].w; }
+    doc.text(nl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cNote].w;
+    jump(p.id, M, y, CW, rh, { x: cx + cols[cols.length - 1].w - 8, y: y + 15, size: 9, align: 'right' });   // page number filled in at the end
+    y += rh;
+  });
+  y += 24;
+  }
+
   section('Pin details', pins);
   for (const p of pins) await detail(p);
-  section('General notes', notes);
-  for (const p of notes) await detail(p);
 
   if (snipSheet) snipSheet.im.src = ''; snipSheet = null;
   for (const j of jumps) {
